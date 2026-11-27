@@ -70,7 +70,12 @@ export function userData(lead: MetaLead) {
   const parts = (lead.name ?? "").trim().split(/\s+/).map(normalizeName).filter(Boolean);
   if (parts.length > 0) data.fn = [sha256(parts[0])];
   if (parts.length > 1) data.ln = [sha256(parts[parts.length - 1])];
-  if (lead.visitor_id) data.external_id = [sha256(lead.visitor_id)];
+  const email = (lead.email ?? "").trim().toLowerCase();
+  if (email) data.em = [sha256(email)];
+  // The visitor id ties the page's events together; a lead without one
+  // (typed in by hand, a form, a sheet) is identified by its own id, so all
+  // its events point to the same person.
+  data.external_id = [sha256(lead.visitor_id || lead.id)];
   if (lead.ip_address) data.client_ip_address = lead.ip_address;
   if (lead.user_agent) data.client_user_agent = lead.user_agent;
   if (lead.fbc) data.fbc = lead.fbc;

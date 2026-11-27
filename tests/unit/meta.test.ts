@@ -58,6 +58,45 @@ describe("Meta conversions", () => {
     expect(dueEvents(lead(), { ...config, send_schedule: false }, [])).toEqual([]);
   });
 
+  it("a lead typed in by hand (name and phone only) goes with the phone, the name and its own id", () => {
+    const now = new Date("2026-11-27T16:25:33Z");
+    const manual = lead({
+      id: "lead-manual",
+      source: "manual",
+      visitor_id: null,
+      name: "Djan",
+      phone: "+5511912345678",
+      fbc: null,
+      fbp: null,
+      ip_address: null,
+      user_agent: null,
+      landing_url: null,
+      status: "venda",
+      sale_value: "17000.00",
+    });
+    const [event] = dueEvents(manual, config, [], now, "2026-11-27T16:25:33Z");
+    expect(event).toEqual({
+      event_name: "Purchase",
+      event_time: Date.parse("2026-11-27T16:25:33Z") / 1000,
+      event_id: "lead-manual.Purchase",
+      action_source: "chat",
+      user_data: {
+        country: [sha256("br")],
+        ph: [sha256("5511912345678")],
+        fn: [sha256("djan")],
+        external_id: [sha256("lead-manual")],
+      },
+      custom_data: { currency: "BRL", value: 17000 },
+    });
+    // Sent once per lead: marking the sale again does not repeat it.
+    expect(dueEvents(manual, config, ["Purchase"], now, "2026-11-27T16:25:33Z")).toEqual([]);
+  });
+
+  it("adds the e-mail when the lead has one", () => {
+    const [event] = dueEvents(lead({ email: " Maria@Clinica.com " }), config, []);
+    expect(event.user_data.em).toEqual([sha256("maria@clinica.com")]);
+  });
+
   it("sends Purchase only when the sale has a value", () => {
     expect(dueEvents(lead({ status: "venda" }), config, [])).toEqual([]);
     const [event] = dueEvents(lead({ status: "venda", sale_value: "18000.50" }), config, []);
