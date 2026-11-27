@@ -119,6 +119,8 @@ export interface MetaEvent {
   event_source_url?: string;
   user_data: Record<string, unknown>;
   custom_data?: Record<string, unknown>;
+  /** The earlier acquisition (the Lead) a delayed booking or sale belongs to. */
+  original_event_data?: { event_name: string; event_time: number; event_id?: string };
 }
 
 /** Meta refuses events older than this. */
@@ -161,6 +163,20 @@ export function dueEvents(
     wanted.push({ name: META_EVENTS.venda, custom: { currency: "BRL", value } });
   }
   const website = /^https?:\/\//.test(lead.landing_url ?? "");
+  // Bookings and sales come days after the click on the landing page: Meta
+  // recommends pointing a delayed event to the acquisition it belongs to, the
+  // Lead of that click. Its event_id is known only when Lead Hub sent it
+  // (visitors without cookies); otherwise the page's pixel sent it.
+  const created = lead.created_at ? new Date(lead.created_at) : null;
+  const leadSentHere = minimal && (sent.includes("Lead") || wanted.some((w) => w.name === "Lead"));
+  const original =
+    website && created && !Number.isNaN(created.getTime())
+      ? {
+          event_name: "Lead",
+          event_time: Math.floor(Math.min(created.getTime(), now.getTime()) / 1000),
+          ...(leadSentHere && { event_id: `${lead.id}.Lead` }),
+        }
+      : null;
   for (const w of wanted) {
     if (sent.includes(w.name)) continue;
     const time = Math.floor(Math.min((w.time ?? at).getTime(), now.getTime()) / 1000);
@@ -189,6 +205,7 @@ export function dueEvents(
       ...(website ? { action_source: "website", event_source_url: lead.landing_url! } : { action_source: "chat" }),
       user_data: user,
       ...(w.custom && { custom_data: w.custom }),
+      ...(original && w.name !== "Lead" && { original_event_data: original }),
     });
   }
   return events;

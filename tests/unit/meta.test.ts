@@ -92,6 +92,27 @@ describe("Meta conversions", () => {
     expect(dueEvents(manual, config, ["Purchase"], now, "2026-11-27T16:25:33Z")).toEqual([]);
   });
 
+  it("ties a delayed booking or sale of a landing page lead to the Lead of the click", () => {
+    const now = new Date("2026-11-27T12:00:00Z");
+    const clicked = "2026-11-20T10:00:00Z";
+    // Accepted cookies: the page's pixel sent the Lead, so only its name and time.
+    const [sale] = dueEvents(lead({ status: "venda", sale_value: 900, created_at: clicked }), config, [], now);
+    expect(sale.original_event_data).toEqual({ event_name: "Lead", event_time: Date.parse(clicked) / 1000 });
+    // Without cookies Lead Hub sent the Lead itself: its event_id goes too.
+    const [minimalSale] = dueEvents(
+      lead({ tracking_consent: false, status: "venda", sale_value: 900, created_at: clicked }),
+      { ...config, minimal_tracking: true },
+      ["Lead"],
+      now,
+    );
+    expect(minimalSale.original_event_data).toEqual({ event_name: "Lead", event_time: Date.parse(clicked) / 1000, event_id: "lead-1.Lead" });
+    // A lead typed in by hand had no click to point to; the Lead itself never carries it.
+    const [manual] = dueEvents(lead({ landing_url: null, status: "venda", sale_value: 900, created_at: clicked }), config, [], now);
+    expect(manual).not.toHaveProperty("original_event_data");
+    const fresh = dueEvents(lead({ tracking_consent: false, status: "novo", created_at: "2026-11-27T11:00:00Z" }), { ...config, minimal_tracking: true }, [], now);
+    expect(fresh[0]).not.toHaveProperty("original_event_data");
+  });
+
   it("adds the e-mail when the lead has one", () => {
     const [event] = dueEvents(lead({ email: " Maria@Clinica.com " }), config, []);
     expect(event.user_data.em).toEqual([sha256("maria@clinica.com")]);
