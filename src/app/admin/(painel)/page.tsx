@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { buttonClass, EmptyState } from "@/components/ui";
 import { appOrigin, requireAdmin, type ClientSummary } from "@/lib/admin";
 import { call } from "@/lib/db";
@@ -22,15 +23,7 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
   if (team) redirect(`/admin/clientes/${team.id}`);
   const deleted = (await searchParams).apagado;
   const isMaster = role === "master";
-  const [clients, infra, signups, originAlerts, install, origin] = await Promise.all([
-    call<ClientSummary[]>("lh_admin_list_workspaces", { p_token: token }),
-    isMaster ? call<InfraNumbers>("lh_admin_infra", { p_token: token }).catch(() => null) : null,
-    isMaster ? call<Signup[]>("lh_admin_list_signups", { p_token: token }).catch(() => [] as Signup[]) : ([] as Signup[]),
-    call<OriginAlert[]>("lh_admin_origin_alerts", { p_token: token }).catch(() => [] as OriginAlert[]),
-    call<InstallOverview[]>("lh_admin_install_overview", { p_token: token }).catch(() => [] as InstallOverview[]),
-    appOrigin(),
-  ]);
-  const standard = install.map((c) => ({ id: c.id, name: c.name, checks: standardChecks(c, hostOf(origin)) }));
+  const clients = await call<ClientSummary[]>("lh_admin_list_workspaces", { p_token: token });
   // Alerts the admin minimised or hid (only while they say the same thing).
   const store = await cookies();
   const modeOf = (id: string) => (signature: string): AlertMode => {
@@ -57,6 +50,14 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
           Cliente &quot;{deleted}&quot; apagado.
         </p>
       )}
+      <div className="flex items-center justify-between">
+        <h1 className="text-lg font-semibold">Clientes</h1>
+        {role !== "conta" && (
+          <Link href="/admin/novo" className={`${buttonClass()} hidden md:inline-flex`}>
+            + Novo cliente
+          </Link>
+        )}
+      </div>
       <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {[
           { label: "Leads nos últimos 7 dias", value: totals.week },
@@ -70,19 +71,10 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
           </div>
         ))}
       </dl>
-      <OriginAlerts alerts={originAlerts} showClient />
-      <StandardOverview clients={standard} />
-      <Signups signups={signups} />
       <IdleAlert clients={idle} mode={modeOf("parados")} />
-      {infra && <InfraAlert status={evaluateInfra(infra, dbLimitMb())} numbers={infra} mode={modeOf("banco")} />}
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold">Clientes</h1>
-        {role !== "conta" && (
-          <Link href="/admin/novo" className={`${buttonClass()} hidden md:inline-flex`}>
-            + Novo cliente
-          </Link>
-        )}
-      </div>
+      <Suspense fallback={null}>
+        <DashboardOriginAlerts token={token} />
+      </Suspense>
       {clients.length === 0 ? (
         <EmptyState title="Nenhum cliente ainda">
           {role === "conta" ? "Nenhum cliente foi liberado para você ainda." : "Crie o primeiro para gerar o código da LP e a senha do atendente."}
@@ -186,6 +178,47 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
         </div>
         </>
       )}
+      <section aria-labelledby="operacao" className="flex flex-col gap-3 border-t border-zinc-200 pt-4">
+        <h2 id="operacao" className="text-sm font-semibold text-zinc-700">Diagnóstico e configurações</h2>
+        <Suspense fallback={<p role="status" className="text-sm text-zinc-500">Verificando o padrão das instalações…</p>}>
+          <DashboardStandard token={token} />
+        </Suspense>
+        {isMaster && (
+          <>
+            <Suspense fallback={null}>
+              <DashboardInfra token={token} mode={modeOf("banco")} />
+            </Suspense>
+            <Suspense fallback={null}>
+              <DashboardSignups token={token} />
+            </Suspense>
+          </>
+        )}
+      </section>
     </div>
   );
+}
+
+async function DashboardOriginAlerts({ token }: { token: string }) {
+  const alerts = await call<OriginAlert[]>("lh_admin_origin_alerts", { p_token: token }).catch(() => [] as OriginAlert[]);
+  return <OriginAlerts alerts={alerts} showClient />;
+}
+
+async function DashboardStandard({ token }: { token: string }) {
+  const [install, origin] = await Promise.all([
+    call<InstallOverview[]>("lh_admin_install_overview", { p_token: token }).catch(() => [] as InstallOverview[]),
+    appOrigin(),
+  ]);
+  const host = hostOf(origin);
+  const clients = install.map((client) => ({ id: client.id, name: client.name, checks: standardChecks(client, host) }));
+  return <StandardOverview clients={clients} />;
+}
+
+async function DashboardInfra({ token, mode }: { token: string; mode: (signature: string) => AlertMode }) {
+  const infra = await call<InfraNumbers>("lh_admin_infra", { p_token: token }).catch(() => null);
+  return infra ? <InfraAlert status={evaluateInfra(infra, dbLimitMb())} numbers={infra} mode={mode} /> : null;
+}
+
+async function DashboardSignups({ token }: { token: string }) {
+  const signups = await call<Signup[]>("lh_admin_list_signups", { p_token: token }).catch(() => [] as Signup[]);
+  return <Signups signups={signups} />;
 }

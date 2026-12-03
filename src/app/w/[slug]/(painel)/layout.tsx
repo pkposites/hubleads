@@ -28,7 +28,7 @@ export default async function PanelLayout({ children, params }: LayoutProps<"/w/
     <PanelProvider value={{ slug, company: workspace.name, templates, isAdmin: asAdmin, columns, answers: sheet.answers, stages: sheet.stages ?? [], hiddenMetrics: sheet.hidden_metrics ?? [], meta: sheet.meta ?? { schedule: false, purchase: false } }}>
       <div className="lh-panel flex flex-1 flex-col">
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-        <AutoRefresh />
+        <AutoRefresh key={slug} slug={slug} {...counts} />
         <NewLeadAlert latest={counts.latest} />
         {asAdmin && (
           <div className="flex items-center justify-between gap-3 bg-zinc-900 px-4 py-1.5 text-xs text-zinc-200">

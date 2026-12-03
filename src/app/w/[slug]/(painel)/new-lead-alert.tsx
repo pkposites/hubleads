@@ -32,7 +32,7 @@ function chime() {
 export function NewLeadAlert({ latest }: { latest: string | null }) {
   const seen = useRef(latest);
   useEffect(() => {
-    if (latest && seen.current && latest > seen.current) {
+    if (latest && (!seen.current || latest > seen.current)) {
       chime();
       navigator.vibrate?.([120, 60, 120]);
     }
