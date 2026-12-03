@@ -19,6 +19,7 @@ const client = (patch: Partial<InstallOverview> = {}): InstallOverview => ({
   pixels_seen: ["123456"],
   pages: [page()],
   team_devices: 1,
+  meta_leads_30d: 12,
   ...patch,
 });
 const statusOf = (c: InstallOverview) => Object.fromEntries(standardChecks(c, "cadeolead.com.br", now).map((k) => [k.key, k.status]));
@@ -34,6 +35,12 @@ describe("installation standard", () => {
     expect(statusOf(client({ meta: { configured: false, enabled: false, test: false, pixel_id: null } })).meta).toBe("fail");
     expect(statusOf(client({ meta: { configured: true, enabled: true, test: true, pixel_id: "123456" } })).meta).toBe("fail");
     expect(statusOf(client({ pixels_seen: ["123456", "999999"] })).pixel).toBe("fail");
+  });
+
+  it("does not require Meta from a client without Meta ads (only Google, for instance)", () => {
+    const noMeta = { configured: false, enabled: false, test: false, pixel_id: null };
+    expect(statusOf(client({ meta: noMeta, meta_leads_30d: 0, pixels_seen: [] }))).toMatchObject({ meta: "off", pixel: "off" });
+    expect(statusOf(client({ meta: noMeta, meta_leads_30d: 3, pixels_seen: [] }))).toMatchObject({ meta: "fail", pixel: "pending" });
   });
 
   it("waits for data instead of failing when the page has not reported yet", () => {

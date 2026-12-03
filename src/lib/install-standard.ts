@@ -22,9 +22,12 @@ export interface InstallOverview {
   pixels_seen: string[];
   pages: InstallPage[];
   team_devices: number;
+  /** Leads of Meta ads in the last 30 days: Meta is required only with them. */
+  meta_leads_30d: number;
 }
 
-export type CheckStatus = "ok" | "fail" | "pending";
+/** off: not needed for this client (e.g. Meta for a client without Meta ads). */
+export type CheckStatus = "ok" | "fail" | "pending" | "off";
 
 export interface StandardCheck {
   key: "script" | "consent" | "meta" | "pixel" | "visits" | "pages" | "devices";
@@ -77,13 +80,17 @@ export function standardChecks(client: InstallOverview, appHost: string, now = n
   });
 
   const metaOk = client.meta.configured && client.meta.enabled && !client.meta.test;
+  // Only clients with Meta ads need it (a client only on Google is in the standard without it).
+  const metaNeeded = client.meta.configured || client.meta_leads_30d > 0;
   checks.push({
     key: "meta",
     label: "Retorno para a Meta ligado",
-    status: metaOk ? "ok" : "fail",
-    detail: !client.meta.configured
-      ? "Sem pixel e token: agendamentos e vendas não voltam para a Meta."
-      : !client.meta.enabled
+    status: metaOk ? "ok" : metaNeeded ? "fail" : "off",
+    detail: !metaNeeded
+      ? "Não precisa agora: nenhum lead de anúncio da Meta nos últimos 30 dias."
+      : !client.meta.configured
+        ? `Sem pixel e token: ${client.meta_leads_30d} leads de anúncio da Meta em 30 dias, mas agendamentos e vendas não voltam para a Meta.`
+        : !client.meta.enabled
         ? "Configurado, mas o envio está desligado."
         : client.meta.test
           ? "Código de teste ligado: os eventos não contam para as campanhas. Apague o código."
@@ -97,9 +104,11 @@ export function standardChecks(client: InstallOverview, appHost: string, now = n
   checks.push({
     key: "pixel",
     label: "Pixel da LP igual ao cadastrado",
-    status: !registered || seen.length === 0 ? "pending" : seen.includes(registered) && otherPixel.length === 0 ? "ok" : "fail",
+    status: !registered ? (metaNeeded ? "pending" : "off") : seen.length === 0 ? "pending" : seen.includes(registered) && otherPixel.length === 0 ? "ok" : "fail",
     detail: !registered
-      ? "Cadastre o pixel da Meta para conferir."
+      ? metaNeeded
+        ? "Cadastre o pixel da Meta para conferir."
+        : "Não precisa agora: sem anúncios da Meta."
       : seen.length === 0
         ? "Ainda não vimos o pixel disparar na LP (aparece depois que um visitante aceita os cookies)."
         : seen.includes(registered) && otherPixel.length === 0

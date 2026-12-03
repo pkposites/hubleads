@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge, Card } from "@/components/ui";
 import type { StandardCheck } from "@/lib/install-standard";
 
-const MARK = { ok: "bg-emerald-500", fail: "bg-red-500", pending: "bg-zinc-300" } as const;
+const MARK = { ok: "bg-emerald-500", fail: "bg-red-500", pending: "bg-zinc-300", off: "bg-zinc-200" } as const;
 
 /** The client's installation against the standard every client follows. */
 export function StandardCard({ workspaceId, checks }: { workspaceId: string; checks: StandardCheck[] }) {
@@ -20,6 +20,7 @@ export function StandardCard({ workspaceId, checks }: { workspaceId: string; che
               <p className="font-medium text-zinc-900">
                 {c.label}
                 {c.status === "pending" && <span className="ml-2 text-xs font-normal text-zinc-500">aguardando dados</span>}
+                {c.status === "off" && <span className="ml-2 text-xs font-normal text-zinc-500">não se aplica</span>}
               </p>
               <p className="text-sm text-zinc-600">{c.detail}</p>
             </div>

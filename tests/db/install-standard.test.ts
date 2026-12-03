@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { anon, createPool, SERVER_SECRET, setupAdmin, setupWorkspace, type Setup } from "./harness";
 
-type Overview = { id: string; pages: { id: string; setup: Record<string, string> | null }[]; meta: { configured: boolean } };
+type Overview = { id: string; pages: { id: string; setup: Record<string, string> | null }[]; meta: { configured: boolean }; meta_leads_30d: number };
 
 describe("installation standard: how each page installed the script", () => {
   let pool: Pool;
@@ -40,6 +40,7 @@ describe("installation standard: how each page installed the script", () => {
     const mine = all.find((c) => c.id === client.workspaceId)!;
     expect(mine.pages[0].setup).toEqual({ consent: "required", script_host: "cadeolead.com.br" });
     expect(mine.meta.configured).toBe(false);
+    expect(mine).toMatchObject({ meta_leads_30d: 0 });
     const g = await anon<{ login: string; password: string }>(pool, "select lh_admin_create_gestor($1, $2) as r", [
       master.token,
       `g-${randomUUID().slice(0, 8)}@example.com`,
