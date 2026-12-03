@@ -3,7 +3,7 @@ import { OriginAlerts, type OriginAlert } from "../../origin-alerts";
 import { StandardCard } from "../../install-standard";
 import { hostOf, standardChecks, type InstallOverview } from "@/lib/install-standard";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { appOrigin, installPrompt, requireAdmin, snippet, type AdminUser, type ClientSummary } from "@/lib/admin";
@@ -101,6 +101,11 @@ function Tile({ status, title, summary, href }: { status: Status; title: string;
   );
 }
 
+async function ClientOriginAlerts({ token, workspaceId }: { token: string; workspaceId: string }) {
+  const alerts = await call<OriginAlert[]>("lh_admin_origin_alerts", { p_token: token }).catch(() => [] as OriginAlert[]);
+  return <OriginAlerts alerts={alerts.filter((a) => a.workspace_id === workspaceId)} showClient={false} />;
+}
+
 export default async function ClientPage({ params, searchParams }: PageProps<"/admin/clientes/[id]">) {
   const { id } = await params;
   const requested = (await searchParams).aba;
@@ -110,36 +115,42 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
   const tabs = team ? TABS.filter((t) => t.key !== "acessos") : TABS;
   const tab: Tab = tabs.some((t) => t.key === requested) ? (requested as Tab) : "visao";
 
-  // Everything at once: each call is a round trip to the database.
+  // Keep tab reads parallel, but only ask for data the selected tab renders.
+  const overview = tab === "visao";
+  const intake = tab === "fontes";
+  const conversions = tab === "conversoes";
+  const access = tab === "acessos" && !team;
+  const privacyTab = tab === "privacidade";
+  const activity = tab === "atividade";
   const args = { p_token: token, p_workspace_id: id };
-  // Unknown or someone else's client: every call answers "not found" the same way.
+  const adminArgs = { p_token: token };
   const found = <T,>(promise: Promise<T>) =>
     promise.catch((error) => {
       if (error instanceof DbError && (error.code === "LH404" || error.code === "22P02")) return null;
       throw error;
     });
-  const [client, eventList, meta, pixelList, privacy, leadForms, sourceList, googleAds, admins, memberList, teamAccess, origin, originAlerts, install] = await Promise.all([
+  const when = <T,>(needed: boolean, run: () => Promise<T>) => needed ? run() : Promise.resolve(null);
+  const [client, eventList, meta, pixelList, privacy, leadForms, sourceList, googleAds, admins, memberList, teamAccess, origin, install] = await Promise.all([
     found(call<ClientSummary>("lh_admin_workspace", args)),
-    found(call<LeadEvent[]>("lh_admin_list_events", { ...args, p_limit: 50 })),
-    found(call<MetaSettingsData>("lh_admin_get_meta", args)),
-    found(call<{ pixel_id: string; last_seen: string }[]>("lh_admin_lp_pixels", args)),
-    found(call<PrivacyData>("lh_admin_get_privacy", args)),
-    found(call<LeadFormsData>("lh_admin_get_lead_forms", args)),
-    found(call<SheetSource[]>("lh_admin_list_sources", args)),
-    found(call<GoogleAdsSettings | null>("lh_admin_get_google_ads", args)),
-    role === "master" ? call<AdminUser[]>("lh_admin_list_admins", { p_token: token }) : Promise.resolve([] as AdminUser[]),
-    manages ? found(call<Member[]>("lh_admin_list_members", args)) : Promise.resolve([] as Member[]),
-    manages ? found(call<boolean>("lh_admin_get_team_access", args)) : Promise.resolve(false),
+    when(intake || activity, () => found(call<LeadEvent[]>("lh_admin_list_events", { ...args, p_limit: 50 }))),
+    when(overview || conversions, () => found(call<MetaSettingsData>("lh_admin_get_meta", args))),
+    when(conversions, () => found(call<{ pixel_id: string; last_seen: string }[]>("lh_admin_lp_pixels", args))),
+    when(overview || privacyTab, () => found(call<PrivacyData>("lh_admin_get_privacy", args))),
+    when(intake, () => found(call<LeadFormsData>("lh_admin_get_lead_forms", args))),
+    when(intake, () => found(call<SheetSource[]>("lh_admin_list_sources", args))),
+    when(overview || conversions, () => found(call<GoogleAdsSettings | null>("lh_admin_get_google_ads", args))),
+    when(role === "master" && (overview || access), () => call<AdminUser[]>("lh_admin_list_admins", adminArgs)),
+    when(manages && access, () => found(call<Member[]>("lh_admin_list_members", args))),
+    when(manages && access, () => found(call<boolean>("lh_admin_get_team_access", args))),
     appOrigin(),
-    call<OriginAlert[]>("lh_admin_origin_alerts", { p_token: token }).catch(() => [] as OriginAlert[]),
-    call<InstallOverview[]>("lh_admin_install_overview", { p_token: token }).catch(() => [] as InstallOverview[]),
+    when(overview || conversions, () => call<InstallOverview[]>("lh_admin_install_overview", adminArgs).catch(() => [] as InstallOverview[])),
   ]);
-  if (!client || !meta || !privacy || !leadForms) notFound();
+  if (!client || ((overview || conversions) && !meta) || ((overview || privacyTab) && !privacy) || (intake && !leadForms)) notFound();
   const events = eventList ?? [];
   const pixels = pixelList ?? [];
   const sources = sourceList ?? [];
   const members = memberList ?? [];
-  const gestores = admins.filter((a) => a.role === "gestor" && a.active);
+  const gestores = (admins ?? []).filter((a) => a.role === "gestor" && a.active);
   const now = new Date();
   const base = `/admin/clientes/${client.id}`;
 
@@ -148,20 +159,28 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
   const lpStatus: Status = client.pages.length === 0 ? "todo" : !client.last_event_at ? "todo" : olderThan(client.last_event_at, 48, now) ? "warn" : "ok";
   const openDomains = client.pages.filter((p) => p.domains.length === 0).length;
   const sheetsStatus: Status = sources.length === 0 ? "off" : sources.some((s) => s.last_error) ? "warn" : "ok";
-  const formsActive = leadForms.forms.filter((f) => f.enabled);
+  const formsActive = (leadForms?.forms ?? []).filter((f) => f.enabled);
   const formsStatus: Status = formsActive.length === 0 ? "off" : formsActive.some((f) => f.last_error) ? "warn" : "ok";
-  const metaStatus: Status = !meta.configured || !meta.enabled ? "todo" : meta.test_event_code || meta.failures_24h > 0 ? "warn" : "ok";
+  const installation = install?.find((summary) => summary.id === client.id);
+  const checks = installation ? standardChecks(installation, hostOf(origin), now) : null;
+  const metaCheck = checks?.find((check) => check.key === "meta");
+  // Share the same applicability rule as the installation checklist; do not infer
+  // "optional" when the diagnostic could not be loaded.
+  const metaOptional = meta != null && !meta.configured && metaCheck?.status === "off";
+  const metaStatus: Status = metaOptional || !meta ? "off" : !meta.configured || !meta.enabled ? "todo" : meta.test_event_code || meta.failures_24h > 0 ? "warn" : "ok";
   const googleStatus: Status = !googleAds ? "off" : !googleAds.enabled ? "warn" : "ok";
-  const privacyStatus: Status = privacy.controller && privacy.email ? "ok" : "todo";
-  const metaDetail = !meta.configured
-    ? "Sem pixel e token: Lead, Agendado e Venda não voltam para a Meta."
-    : !meta.enabled
-      ? "Configurado, mas o envio está desligado."
-      : meta.test_event_code
-        ? `Código de teste ligado (${meta.test_event_code}): os eventos vão como teste e não ajudam as campanhas. Apague o código quando terminar os testes.`
-        : meta.failures_24h > 0
-          ? `${meta.failures_24h} falha(s) de envio nas últimas 24 h.`
-          : `Pixel ${meta.pixel_id} · ${[meta.send_schedule && "Agendado", meta.send_purchase && "Venda"].filter(Boolean).join(" e ") || "só Lead"} ${meta.last_ok_at ? `· último envio ${timeSince(meta.last_ok_at, now)}` : ""}`;
+  const privacyStatus: Status = privacy?.controller && privacy.email ? "ok" : "todo";
+  const metaDetail = metaOptional && metaCheck
+    ? metaCheck.detail
+    : !meta?.configured
+      ? "Sem pixel e token: Lead, Agendado e Venda não voltam para a Meta."
+      : !meta.enabled
+        ? "Configurado, mas o envio está desligado."
+        : meta.test_event_code
+          ? `Código de teste ligado (${meta.test_event_code}): os eventos vão como teste e não ajudam as campanhas. Apague o código quando terminar os testes.`
+          : meta.failures_24h > 0
+            ? `${meta.failures_24h} falha(s) de envio nas últimas 24 h.`
+            : `Pixel ${meta.pixel_id} · ${[meta.send_schedule && "Agendado", meta.send_purchase && "Venda"].filter(Boolean).join(" e ") || "só Lead"} ${meta.last_ok_at ? `· último envio ${timeSince(meta.last_ok_at, now)}` : ""}`;
 
   return (
     <div className="flex flex-col gap-4">
@@ -185,7 +204,9 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
         )}
       </div>
 
-      <OriginAlerts alerts={originAlerts.filter((a) => a.workspace_id === client.id)} showClient={false} />
+      <Suspense fallback={null}>
+        <ClientOriginAlerts token={token} workspaceId={client.id} />
+      </Suspense>
 
       <nav className="-mx-4 flex gap-1 overflow-x-auto border-b border-zinc-200 px-4 [scrollbar-width:none] md:mx-0 md:px-0" aria-label="Seções do cliente">
         {tabs.map((t) => (
@@ -202,12 +223,9 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
         ))}
       </nav>
 
-      {tab === "visao" && (
+      {overview && privacy && (
         <>
-          {(() => {
-            const mine = install.find((c) => c.id === client.id);
-            return mine ? <StandardCard workspaceId={client.id} checks={standardChecks(mine, hostOf(origin))} /> : null;
-          })()}
+          {checks && <StandardCard workspaceId={client.id} checks={checks} />}
           <Card title="Implantação">
             <ul className="-m-4 divide-y divide-zinc-100">
               <StepRow
@@ -228,7 +246,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
                 title="Retorno para a Meta (API de Conversões)"
                 detail={metaDetail}
                 href={`${base}?aba=conversoes#meta`}
-                action="Configurar Meta"
+                action={metaOptional ? "Ver Meta" : "Configurar Meta"}
               />
               {!team && (
                 <StepRow
@@ -267,7 +285,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
         </>
       )}
 
-      {tab === "fontes" && (
+      {intake && leadForms && (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
             <Tile
@@ -366,10 +384,10 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
         </>
       )}
 
-      {tab === "conversoes" && (
+      {conversions && meta && (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Tile status={metaStatus} title="Meta Ads" summary="Lead, Agendado e Venda (com valor) voltam para a conta de anúncios." href="#meta" />
+            <Tile status={metaStatus} title="Meta Ads" summary={metaOptional ? "Opcional enquanto não houver leads de anúncios da Meta." : "Lead, Agendado e Venda (com valor) voltam para a conta de anúncios."} href="#meta" />
             <Tile status={googleStatus} title="Google Ads" summary="Importação de conversões off-line por arquivo agendado." href="#google" />
           </div>
           <section id="meta" className="scroll-mt-24">
@@ -417,7 +435,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
         </>
       )}
 
-      {tab === "privacidade" && (
+      {privacyTab && privacy && (
         <Card title="Privacidade (LGPD)">
           <PrivacySettings workspaceId={client.id} data={privacy} policyUrl={`${origin}/privacidade/${client.slug}`} />
         </Card>
