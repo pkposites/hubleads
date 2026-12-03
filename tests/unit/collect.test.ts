@@ -360,3 +360,35 @@ describe("how the page installed the script", () => {
     expect(bad.status).toBe(400);
   });
 });
+
+describe('page that opted out of the measurement without cookies (data-minimal="false")', () => {
+  const click = {
+    key: "pk_ok",
+    type: "whatsapp_click",
+    visitor_id: "visitor-1",
+    name: "Teste Sintético",
+    phone: "11900000000",
+    consent: false,
+    url: "https://lp.com.br/oferta?fbclid=IwAR1abc&utm_campaign=X#topo",
+    minimal: { fbc: "fb.1.1759500000000.IwAR1abc", landing_url: "https://lp.com.br/oferta" },
+  };
+
+  it("without consent keeps the contact but no ad click, address parameters, IP or browser, even if sent", async () => {
+    const collect = vi.fn<CollectDeps["collect"]>(async () => ({ ok: true }));
+    const response = await handleCollect(post({ ...click, ad_ids: false }, { "X-Real-IP": "200.1.2.3" }), deps({ collect }));
+    expect(response.status).toBe(200);
+    const payload = collect.mock.calls[0][2];
+    expect(payload).toMatchObject({ name: "Teste Sintético", phone: "+5511900000000", url: "https://lp.com.br/oferta", attribution: {}, url_params: {} });
+    expect(payload.ip_address).toBeUndefined();
+    expect(payload.user_agent).toBeUndefined();
+    expect(JSON.stringify(payload)).not.toMatch(/IwAR1abc|utm_campaign/);
+  });
+
+  it("pages without the flag are unchanged: the ad click id still goes for the measurement without cookies", async () => {
+    const collect = vi.fn<CollectDeps["collect"]>(async () => ({ ok: true }));
+    await handleCollect(post(click, { "X-Real-IP": "200.1.2.3" }), deps({ collect }));
+    const payload = collect.mock.calls[0][2];
+    expect(payload).toMatchObject({ attribution: { fbc: "fb.1.1759500000000.IwAR1abc" }, ip_address: "200.1.2.3" });
+    expect(payload.url).toContain("fbclid=IwAR1abc");
+  });
+});

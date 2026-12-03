@@ -66,6 +66,10 @@
   var WHATSAPP_RE = /^(https?:\/\/(wa\.me|(api|web|www)\.whatsapp\.com)\/|whatsapp:\/\/)/i;
   var ATTR_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var CONSENT_MODE = script.getAttribute("data-consent"); // "banner" | "required" | null
+  // data-minimal="false" (opt-in, per page): without consent nothing about the
+  // ad click leaves the browser (no measurement without cookies, no fbclid/fbc,
+  // the page address without its parameters). Pages without it are unchanged.
+  var NO_MINIMAL = script.getAttribute("data-minimal") === "false";
   var PRIVACY_URL =
     script.getAttribute("data-privacy-url") || new URL("/privacidade/" + encodeURIComponent(KEY || ""), script.src).toString();
   var STORED_KEYS = ["lh_vid", "lh_attr", "lh_code", "lh_code_enabled"];
@@ -231,7 +235,13 @@
       event.url_params = urlParams;
     }
     if (CONSENT_MODE) event.consent = tracking;
-    if (CONSENT_MODE && !tracking && (event.type === "whatsapp_click" || event.type === "form_submit")) event.minimal = minimal();
+    if (CONSENT_MODE && !tracking && NO_MINIMAL) {
+      // The contact the person typed still goes; the ad click does not.
+      event.url = window.location.origin + window.location.pathname;
+      event.ad_ids = false;
+    } else if (CONSENT_MODE && !tracking && (event.type === "whatsapp_click" || event.type === "form_submit")) {
+      event.minimal = minimal();
+    }
     post(event);
   }
 
@@ -248,7 +258,7 @@
   // whoever accepts is counted by the page's own Meta pixel instead.
   var viewSent = false;
   function minimalView() {
-    if (!CONSENT_MODE || choice === "granted" || viewSent) return;
+    if (!CONSENT_MODE || NO_MINIMAL || choice === "granted" || viewSent) return;
     viewSent = true;
     post({ key: KEY, type: "meta_view", visitor_id: "anonymous", minimal: minimal() });
   }

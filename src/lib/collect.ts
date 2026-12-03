@@ -28,11 +28,24 @@ const eventSchema = z.object({
   // Without consent: the ad click id from the address and the page, for the
   // measurement without cookies (checked again below).
   minimal: z.object({ fbc: text(600), landing_url: text(2000) }).optional().nullable(),
+  // false: the page opted out of the measurement without cookies (data-minimal="false"):
+  // without consent no ad click id nor address parameters are kept.
+  ad_ids: z.literal(false).optional().nullable(),
   // Visits only: how the page installed the script (checked against the standard).
   setup: z.object({ consent: z.enum(["banner", "required", "none"]).optional().nullable() }).optional().nullable(),
 });
 
 const FBC_RE = /^fb\.1\.\d{10,16}\.[A-Za-z0-9_-]{4,500}$/;
+
+/** The page address without query or fragment (no ad click ids, no campaign parameters). */
+export function pageWithoutParams(url: string | null | undefined): string | undefined {
+  try {
+    const u = new URL(url ?? "");
+    return u.protocol === "https:" || u.protocol === "http:" ? `${u.origin}${u.pathname}`.slice(0, 2000) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The measurement without cookies keeps only a valid fbc and the page address without parameters. */
 export function minimalAttribution(minimal: { fbc?: string | null; landing_url?: string | null } | null | undefined): Record<string, string> {
@@ -237,7 +250,10 @@ export async function handleCollect(request: Request, deps: CollectDeps): Promis
   }
   // Without consent only the measurement without cookies (fbc and the page);
   // the database drops even that when the client did not turn it on.
-  const attribution: Record<string, string> = refused ? minimalAttribution(event.minimal) : {};
+  // Page opted out (data-minimal="false"): nothing of the ad click without consent,
+  // even if the event still carries it.
+  const noAdIds = refused && event.ad_ids === false;
+  const attribution: Record<string, string> = refused && !noAdIds ? minimalAttribution(event.minimal) : {};
   for (const key of refused ? [] : ATTRIBUTION_KEYS) {
     const value = event.attribution?.[key];
     if (typeof value === "string" && value.trim()) attribution[key] = value.trim().slice(0, 2000);
@@ -252,7 +268,7 @@ export async function handleCollect(request: Request, deps: CollectDeps): Promis
     const result = await deps.collect(event.key, host, {
       type: event.type,
       visitor_id: event.visitor_id,
-      url: event.url,
+      url: noAdIds ? pageWithoutParams(event.url) : event.url,
       title: event.title,
       name: event.name?.trim() || undefined,
       // E.164 when valid (so the same number always matches); otherwise the
@@ -265,8 +281,8 @@ export async function handleCollect(request: Request, deps: CollectDeps): Promis
       url_params: refused ? {} : cleanAnswers(event.url_params),
       // Kept for Meta's Conversions API (client_ip_address / client_user_agent);
       // without consent the database keeps them only for the measurement without cookies.
-      ip_address: ip,
-      user_agent: request.headers.get("user-agent")?.slice(0, 500) || undefined,
+      ip_address: noAdIds ? undefined : ip,
+      user_agent: noAdIds ? undefined : request.headers.get("user-agent")?.slice(0, 500) || undefined,
       consent: event.consent ?? undefined,
       data: cleanAnswers(event.data),
     }, deps.clientKey(ip));

@@ -88,6 +88,11 @@ Segurança e LGPD (feito e pendente): [docs/SEGURANCA-LGPD.md](docs/SEGURANCA-LG
   registrado. Com a medição sem cookies ligada (padrão quando a Meta está
   configurada), a visita e o clique ainda vão à Meta pelo servidor, só com
   fbc lido do endereço, IP e navegador (`type: "meta_view"` no `/api/collect`).
+- Opção por LP `data-minimal="false"` (junto com `data-consent`): sem aceite
+  (recusou ou não respondeu) nada do clique do anúncio sai do navegador: sem
+  `meta_view`, sem fbc/fbclid, endereço sem parâmetros, sem IP e navegador; o
+  servidor descarta de novo se chegar. O contato digitado continua registrado.
+  Com aceite, igual às outras LPs. LPs sem a opção não mudam.
 - Política de privacidade pública por cliente em `/privacidade/<cliente>`,
   preenchida no painel mãe (cartão Privacidade).
 - Prazo de guarda automático (função agendada `netlify/functions/retention.mts`),

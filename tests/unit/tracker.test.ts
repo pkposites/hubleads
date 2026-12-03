@@ -404,6 +404,61 @@ describe("tracker.js", () => {
         expect(sent[0]).not.toHaveProperty("attribution");
       });
 
+      describe('page that opted out with data-minimal="false"', () => {
+        const attrs = { "data-consent": "banner", "data-minimal": "false" };
+
+        it("undecided visitor: no cookieless page view; the WhatsApp contact goes without the ad click", async () => {
+          const { views, sent, flush } = load("/lp?utm_campaign=Gestantes&fbclid=IwAR1abc&gclid=G1", { attrs });
+          (window as unknown as { LeadHub: { identify(i: object): void } }).LeadHub.identify({ name: "Teste Sintético", phone: "11900000000" });
+          whatsappLink("https://wa.me/5511999999999").click();
+          hide();
+          await flush();
+          expect(views).toEqual([]);
+          const click = sent.find((e) => e.type === "whatsapp_click")!;
+          expect(click).toMatchObject({ consent: false, ad_ids: false, url: "http://localhost:3000/lp", name: "Teste Sintético", phone: "11900000000" });
+          expect(click).not.toHaveProperty("minimal");
+          expect(click).not.toHaveProperty("attribution");
+          expect(JSON.stringify(sent)).not.toMatch(/IwAR1abc|fbclid|gclid|G1|Gestantes/);
+        });
+
+        it("visitor who refused: same, and nothing stored on the device", async () => {
+          const { views, sent, flush } = load("/lp?fbclid=IwAR1abc", { attrs });
+          button("Recusar cookies").click();
+          whatsappLink("https://wa.me/5511999999999").click();
+          hide();
+          await flush();
+          expect(views).toEqual([]);
+          expect(JSON.stringify(sent)).not.toContain("IwAR1abc");
+          expect(sent.find((e) => e.type === "whatsapp_click")).toMatchObject({ consent: false, ad_ids: false });
+          expect(Object.keys(localStorage).filter((k) => k.startsWith("lh_") && k !== "lh_consent")).toEqual([]);
+        });
+
+        it("visitor who accepted: attribution exactly as today", async () => {
+          const { views, sent, flush } = load("/lp?utm_campaign=Gestantes&fbclid=IwAR1abc", { attrs });
+          button("Aceitar").click();
+          whatsappLink("https://wa.me/5511999999999").click();
+          hide();
+          await flush();
+          expect(views).toEqual([]);
+          const click = sent.find((e) => e.type === "whatsapp_click")!;
+          expect(click).toMatchObject({ consent: true, attribution: { utm_campaign: "Gestantes", fbclid: "IwAR1abc" } });
+          expect(click.attribution.fbc).toMatch(/\.IwAR1abc$/);
+          expect(click).not.toHaveProperty("ad_ids");
+          expect(String(click.url)).toContain("fbclid=IwAR1abc");
+        });
+      });
+
+      it("pages without the flag keep the measurement without cookies (unchanged)", async () => {
+        const { views, sent, flush } = load("/lp?fbclid=IwAR1abc", { attrs: { "data-consent": "banner" } });
+        whatsappLink("https://wa.me/5511999999999").click();
+        hide();
+        await flush();
+        expect(views).toHaveLength(1);
+        const click = sent.find((e) => e.type === "whatsapp_click")!;
+        expect(click).toMatchObject({ minimal: { fbc: expect.stringMatching(/\.IwAR1abc$/) } });
+        expect(click).not.toHaveProperty("ad_ids");
+      });
+
       it("does nothing on pages without the consent option", async () => {
         const { views, sent, flush } = load("/?fbclid=IwAR1");
         hide();
