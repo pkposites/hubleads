@@ -285,7 +285,9 @@
     try {
       if (document.referrer) source.referrer = new URL(document.referrer).origin;
     } catch (e) {}
-    post({ key: KEY, type: "visit", visitor_id: "anonymous", attribution: source });
+    // How this page installed the script, so the panel can check it against the standard.
+    var setup = { consent: CONSENT_MODE === "banner" || CONSENT_MODE === "required" ? CONSENT_MODE : "none" };
+    post({ key: KEY, type: "visit", visitor_id: "anonymous", attribution: source, setup: setup });
   }
 
   function codeEnabled() {

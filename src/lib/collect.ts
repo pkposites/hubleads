@@ -28,6 +28,8 @@ const eventSchema = z.object({
   // Without consent: the ad click id from the address and the page, for the
   // measurement without cookies (checked again below).
   minimal: z.object({ fbc: text(600), landing_url: text(2000) }).optional().nullable(),
+  // Visits only: how the page installed the script (checked against the standard).
+  setup: z.object({ consent: z.enum(["banner", "required", "none"]).optional().nullable() }).optional().nullable(),
 });
 
 const FBC_RE = /^fb\.1\.\d{10,16}\.[A-Za-z0-9_-]{4,500}$/;
@@ -123,6 +125,8 @@ export interface CollectDeps {
    * WhatsApp click or a form, i.e. a contact lost.
    */
   noteRefused?(key: string, originHost: string, lead: boolean): void;
+  /** How the page's script is installed: consent mode and the address it was loaded from (after the response). */
+  noteSetup?(key: string, setup: { consent: string | null; script_host: string }): void;
 }
 
 export interface VisitDims {
@@ -223,7 +227,7 @@ export async function handleCollect(request: Request, deps: CollectDeps): Promis
   if (!parsed.success) return json(400, { error: "invalid event" });
 
   const event = parsed.data;
-  if (event.type === "visit") return handleVisit(request, event.key, event.attribution, deps, started);
+  if (event.type === "visit") return handleVisit(request, event.key, event.attribution, deps, started, event.setup?.consent ?? null);
   if (event.type === "meta_view") return handleMetaView(request, event.key, event.minimal, deps, started);
   const refused = event.consent === false;
   if (event.type === "lp_event") {
@@ -323,6 +327,7 @@ async function handleVisit(
   attribution: Record<string, unknown> | null | undefined,
   deps: CollectDeps,
   started: number,
+  consentMode: string | null = null,
 ): Promise<Response> {
   const userAgent = request.headers.get("user-agent");
   const ip = clientIp(request);
@@ -336,6 +341,8 @@ async function handleVisit(
       return json(429, { error: "too many requests" });
     }
     deps.log({ route: "POST /api/collect", type: "visit", status: 200, channel: dims.channel, latency_ms: Date.now() - started });
+    // The script posts to the address it was loaded from: that is this request's host.
+    deps.noteSetup?.(key, { consent: consentMode, script_host: new URL(request.url).host });
     return json(200, { ok: true });
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;

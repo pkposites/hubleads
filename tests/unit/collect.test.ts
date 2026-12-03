@@ -340,3 +340,23 @@ describe("sends from an address that is not among the page's domains", () => {
     expect(other.noteRefused).not.toHaveBeenCalled();
   });
 });
+
+describe("how the page installed the script", () => {
+  it("is noted with each counted visit: consent mode and the address the script came from", async () => {
+    const noteSetup = vi.fn<NonNullable<CollectDeps["noteSetup"]>>();
+    const visit = { key: "pk_ok", type: "visit", visitor_id: "anonymous", attribution: {}, setup: { consent: "required" } };
+    const d = deps({ countVisit: vi.fn(async () => null), noteSetup });
+    expect((await handleCollect(post(visit, { "X-Real-IP": "200.1.2.3" }), d)).status).toBe(200);
+    expect(noteSetup).toHaveBeenCalledWith("pk_ok", { consent: "required", script_host: "leadhub.test" });
+  });
+
+  it("is not noted for bots, nor with an unknown consent mode", async () => {
+    const noteSetup = vi.fn<NonNullable<CollectDeps["noteSetup"]>>();
+    const d = deps({ countVisit: vi.fn(async () => null), noteSetup });
+    const visit = { key: "pk_ok", type: "visit", visitor_id: "anonymous", attribution: {}, setup: { consent: "banner" } };
+    await handleCollect(post(visit, { "X-Real-IP": "200.1.2.3", "User-Agent": "facebookexternalhit/1.1" }), d);
+    expect(noteSetup).not.toHaveBeenCalled();
+    const bad = await handleCollect(post({ ...visit, setup: { consent: "qualquer" } }, { "X-Real-IP": "200.1.2.3" }), d);
+    expect(bad.status).toBe(400);
+  });
+});

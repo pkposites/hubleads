@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { OriginAlerts, type OriginAlert } from "../../origin-alerts";
+import { StandardCard } from "../../install-standard";
+import { hostOf, standardChecks, type InstallOverview } from "@/lib/install-standard";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
@@ -116,7 +118,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
       if (error instanceof DbError && (error.code === "LH404" || error.code === "22P02")) return null;
       throw error;
     });
-  const [client, eventList, meta, pixelList, privacy, leadForms, sourceList, googleAds, admins, memberList, teamAccess, origin, originAlerts] = await Promise.all([
+  const [client, eventList, meta, pixelList, privacy, leadForms, sourceList, googleAds, admins, memberList, teamAccess, origin, originAlerts, install] = await Promise.all([
     found(call<ClientSummary>("lh_admin_workspace", args)),
     found(call<LeadEvent[]>("lh_admin_list_events", { ...args, p_limit: 50 })),
     found(call<MetaSettingsData>("lh_admin_get_meta", args)),
@@ -130,6 +132,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
     manages ? found(call<boolean>("lh_admin_get_team_access", args)) : Promise.resolve(false),
     appOrigin(),
     call<OriginAlert[]>("lh_admin_origin_alerts", { p_token: token }).catch(() => [] as OriginAlert[]),
+    call<InstallOverview[]>("lh_admin_install_overview", { p_token: token }).catch(() => [] as InstallOverview[]),
   ]);
   if (!client || !meta || !privacy || !leadForms) notFound();
   const events = eventList ?? [];
@@ -201,6 +204,10 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/a
 
       {tab === "visao" && (
         <>
+          {(() => {
+            const mine = install.find((c) => c.id === client.id);
+            return mine ? <StandardCard workspaceId={client.id} checks={standardChecks(mine, hostOf(origin))} /> : null;
+          })()}
           <Card title="Implantação">
             <ul className="-m-4 divide-y divide-zinc-100">
               <StepRow

@@ -335,6 +335,8 @@ describe("tracker.js", () => {
           gclid: "1",
           referrer: "https://l.facebook.com",
         },
+        // How the page installed the script (checked against the standard in the panel).
+        setup: { consent: "banner" },
       });
       expect(Object.keys(localStorage).filter((k) => k.startsWith("lh_"))).toEqual([]);
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { buttonClass, EmptyState } from "@/components/ui";
-import { requireAdmin, type ClientSummary } from "@/lib/admin";
+import { appOrigin, requireAdmin, type ClientSummary } from "@/lib/admin";
 import { call } from "@/lib/db";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -11,6 +11,8 @@ import { dbLimitMb, evaluateInfra, type InfraNumbers } from "@/lib/infra";
 import { IdleAlert } from "./idle-alert";
 import { InfraAlert } from "./infra-alert";
 import { OriginAlerts, type OriginAlert } from "./origin-alerts";
+import { StandardOverview } from "./install-standard";
+import { hostOf, standardChecks, type InstallOverview } from "@/lib/install-standard";
 import { Signups, type Signup } from "./signups";
 
 const ACTIVITY_DOT = { recebendo: "bg-emerald-500", parado: "bg-amber-500", aguardando: "bg-zinc-300" } as const;
@@ -20,12 +22,15 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
   if (team) redirect(`/admin/clientes/${team.id}`);
   const deleted = (await searchParams).apagado;
   const isMaster = role === "master";
-  const [clients, infra, signups, originAlerts] = await Promise.all([
+  const [clients, infra, signups, originAlerts, install, origin] = await Promise.all([
     call<ClientSummary[]>("lh_admin_list_workspaces", { p_token: token }),
     isMaster ? call<InfraNumbers>("lh_admin_infra", { p_token: token }).catch(() => null) : null,
     isMaster ? call<Signup[]>("lh_admin_list_signups", { p_token: token }).catch(() => [] as Signup[]) : ([] as Signup[]),
     call<OriginAlert[]>("lh_admin_origin_alerts", { p_token: token }).catch(() => [] as OriginAlert[]),
+    call<InstallOverview[]>("lh_admin_install_overview", { p_token: token }).catch(() => [] as InstallOverview[]),
+    appOrigin(),
   ]);
+  const standard = install.map((c) => ({ id: c.id, name: c.name, checks: standardChecks(c, hostOf(origin)) }));
   // Alerts the admin minimised or hid (only while they say the same thing).
   const store = await cookies();
   const modeOf = (id: string) => (signature: string): AlertMode => {
@@ -66,6 +71,7 @@ export default async function AdminHome({ searchParams }: PageProps<"/admin">) {
         ))}
       </dl>
       <OriginAlerts alerts={originAlerts} showClient />
+      <StandardOverview clients={standard} />
       <Signups signups={signups} />
       <IdleAlert clients={idle} mode={modeOf("parados")} />
       {infra && <InfraAlert status={evaluateInfra(infra, dbLimitMb())} numbers={infra} mode={modeOf("banco")} />}
