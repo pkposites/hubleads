@@ -79,6 +79,8 @@ export function LeadCard({
   selected = false,
   onToggle,
   lpEvents,
+  renderedAt,
+  crm = false,
 }: {
   lead: Lead;
   selectable?: boolean;
@@ -86,8 +88,11 @@ export function LeadCard({
   onToggle?: () => void;
   /** Commercial events fired on the landing page. */
   lpEvents?: string[];
+  renderedAt: string;
+  crm?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const now = new Date(renderedAt);
   const names = adNames(lead);
   const { columns } = usePanel();
   const fields = dataColumns(columns);
@@ -99,7 +104,7 @@ export function LeadCard({
         selected ? "border-red-300 bg-red-50/50" : "border-zinc-200/80"
       } ${lead.color ? `border-l-4 ${COLORS[lead.color].border}` : ""}`}
     >
-      <div className="flex items-center gap-3 px-3.5 py-3">
+      <div className={`flex gap-3 px-3.5 py-3 ${crm ? "flex-col items-stretch gap-2" : "items-center"}`}>
         {selectable && (
           <input type="checkbox" className="size-5 shrink-0" aria-label={`Selecionar ${lead.code}`} checked={selected} onChange={onToggle} />
         )}
@@ -110,19 +115,19 @@ export function LeadCard({
           className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
         >
           <span className="flex w-full items-center gap-2">
-            <span className="truncate text-[15px] font-semibold text-zinc-900">{lead.name || "Sem nome"}</span>
-            <span className={`ml-auto shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[lead.status]}`}>
+            <span className={`text-[15px] font-semibold text-zinc-900 ${crm ? "break-words" : "truncate"}`}>{lead.name || "Sem nome"}</span>
+            {!crm && <span className={`ml-auto shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[lead.status]}`}>
               {STATUSES[lead.status]}
-            </span>
+            </span>}
           </span>
           <span className="flex w-full items-center gap-2 text-sm text-zinc-600">
-            <span className="truncate tabular-nums">{lead.phone ? phoneDisplay(lead.phone) : "Sem telefone"}</span>
-            <span className="ml-auto shrink-0 text-xs text-zinc-400">{timeSince(lead.created_at)}</span>
+            <span className={`truncate tabular-nums ${lead.phone ? "" : "text-amber-700"}`}>{lead.phone ? phoneDisplay(lead.phone) : "Sem telefone"}</span>
+            <span className="ml-auto shrink-0 text-xs text-zinc-400">{timeSince(lead.created_at, now)}</span>
           </span>
           {(lead.next_contact_at || lead.sale_value != null || lead.stage) && (
             <span className="flex w-full flex-wrap items-center gap-x-2 text-xs text-zinc-600">
               {lead.stage && <span className="truncate">{lead.stage}</span>}
-              {lead.next_contact_at && <span>Retorno: {formatWhen(lead.next_contact_at)}</span>}
+              {lead.next_contact_at && <span>Retorno: {formatWhen(lead.next_contact_at, now)}</span>}
               {lead.sale_value != null && <span className="font-medium tabular-nums">{formatMoney(lead.sale_value)}</span>}
             </span>
           )}
@@ -134,7 +139,7 @@ export function LeadCard({
             </svg>
           </span>
         </button>
-        <WhatsAppButton lead={lead} compact />
+        {lead.phone && <WhatsAppButton lead={lead} compact />}
       </div>
       {open && (
         <div className="flex flex-col gap-2 border-t border-zinc-100 bg-zinc-50/60 px-3.5 pb-3 pt-3">
@@ -239,7 +244,8 @@ function DeleteDialog({
   );
 }
 
-export function LeadSheet({ leads, lpEvents = {} }: { leads: Lead[]; lpEvents?: Record<string, string[]> }) {
+export function LeadSheet({ leads, lpEvents = {}, renderedAt }: { leads: Lead[]; lpEvents?: Record<string, string[]>; renderedAt: string }) {
+  const now = new Date(renderedAt);
   const { slug, isAdmin: canDelete, columns } = usePanel();
   const fields = dataColumns(columns);
   const show = (key: Parameters<typeof showsFixed>[1]) => showsFixed(columns, key);
@@ -302,6 +308,7 @@ export function LeadSheet({ leads, lpEvents = {} }: { leads: Lead[]; lpEvents?: 
             key={lead.id}
             lead={lead}
             lpEvents={lpEvents[lead.id]}
+            renderedAt={renderedAt}
             selectable={canDelete}
             selected={selected.has(lead.id)}
             onToggle={() => toggle(lead.id)}
@@ -363,7 +370,7 @@ export function LeadSheet({ leads, lpEvents = {} }: { leads: Lead[]; lpEvents?: 
               )}
               <td className="whitespace-nowrap px-2 py-1.5 text-xs">
                 <div>{formatDateTime(lead.created_at)}</div>
-                <div className="text-zinc-500">{timeSince(lead.created_at)}</div>
+                <div className="text-zinc-500">{timeSince(lead.created_at, now)}</div>
               </td>
               <td className="px-2 py-1.5">
                 <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-xs text-white">{lead.code}</span>

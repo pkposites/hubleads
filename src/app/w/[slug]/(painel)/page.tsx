@@ -83,6 +83,7 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
   const shown = 6 - [...hidden].length;
   const columns = ["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5", "lg:grid-cols-6"].at(shown) ?? "lg:grid-cols-6";
 
+  const renderedAt = new Date().toISOString();
   const bounds = pageBounds(list.total, page, LEADS_PAGE_SIZE);
   const base = new URLSearchParams(exportQuery);
   if (advanced) base.set("visao", "planilha");
@@ -233,9 +234,9 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
         </EmptyState>
       ) : (
         <>
-          {advanced ? <LeadSheet key={page} leads={list.rows} lpEvents={lpEvents} /> : (
+          {advanced ? <LeadSheet key={page} renderedAt={renderedAt} leads={list.rows} lpEvents={lpEvents} /> : (
             <ul className="grid grid-cols-1 items-start gap-2 lg:grid-cols-2 xl:grid-cols-3">
-              {list.rows.map((lead) => <LeadCard key={lead.id} lead={lead} />)}
+              {list.rows.map((lead) => <LeadCard key={lead.id} lead={lead} renderedAt={renderedAt} />)}
             </ul>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white p-3">

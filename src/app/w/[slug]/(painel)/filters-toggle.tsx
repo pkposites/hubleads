@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 export function FiltersToggle({ active, children }: { active: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(active);
   return (
-    <div className="w-full">
+    <div className={open ? "w-full" : "w-full sm:w-44"}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

@@ -50,6 +50,7 @@ export default async function CrmPage({params, searchParams}: PageProps<"/w/[slu
     return `/w/${slug}/crm?${next}#etapa-${status}`;
   };
   if (columns.some((c) => c.requested !== c.page)) redirect(`/w/${slug}/crm?${base}`);
+  const renderedAt = new Date().toISOString();
   const total = columns.reduce((n, c) => n + c.total, 0);
   const count = (status: Status) => columns.find((c) => c.status === status)?.total ?? 0;
   const inProgress = count("novo") + count("em_atendimento") + count("agendado");
@@ -95,7 +96,7 @@ export default async function CrmPage({params, searchParams}: PageProps<"/w/[slu
           <h2 className="text-sm font-semibold">{STATUSES[c.status]}</h2>
           <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-xs font-semibold tabular-nums">{c.total}</span>
         </header>
-        {c.rows.length ? <ul className="flex flex-col gap-2">{c.rows.map((lead) => <LeadCard key={lead.id} lead={lead}/>)}</ul> : <p className="rounded-xl border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500">Sem leads nesta etapa</p>}
+        {c.rows.length ? <ul className="flex flex-col gap-2">{c.rows.map((lead) => <LeadCard key={lead.id} lead={lead} renderedAt={renderedAt} crm/>)}</ul> : <p className="rounded-xl border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500">Sem leads nesta etapa</p>}
         {c.pages > 1 && <nav aria-label={`Paginação: ${STATUSES[c.status]}`} className="mt-3 flex items-center justify-between gap-1 text-xs">
           {c.page > 1 ? <Link className="rounded bg-white p-2 font-medium hover:underline" href={href(c.status,c.page-1)}>Anterior</Link> : <span/>}
           <span>{c.start}–{c.end} de {c.total}</span>
