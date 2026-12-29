@@ -113,6 +113,32 @@ export function TextCell({
   );
 }
 
+/** Commercial notes reuse the existing tenant-scoped update endpoint. */
+export function NotesCell({ lead }: { lead: Lead }) {
+  const [saved, setSaved] = useSynced(lead.notes ?? "");
+  const [value, setValue] = useSynced(saved);
+  const { pending, error, save } = useSave(lead.id, "notes");
+  return <label className="flex flex-col gap-1 text-xs text-zinc-600">
+    Observações
+    <textarea
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => {
+        if (value.trim() !== saved.trim()) save(value, (stored) => {
+          const next = String(stored ?? "");
+          setSaved(next);
+          setValue(next);
+        }, () => setValue(saved));
+      }}
+      rows={2}
+      placeholder="Anote o histórico comercial ou o próximo passo"
+      className="w-full resize-y rounded-lg border border-zinc-200 bg-white p-2 text-sm focus:border-sky-600 focus:outline-none"
+      disabled={pending}
+    />
+    {error && <span className="text-red-700">{error}</span>}
+  </label>;
+}
+
 /** A column the admin added: free text the attendant fills in. */
 export function FieldCell({ lead, field, label, className = "w-40" }: { lead: Lead; field: string; label: string; className?: string }) {
   const { slug } = usePanel();

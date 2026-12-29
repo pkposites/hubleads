@@ -4,11 +4,11 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui";
 import { channelLabel } from "@/lib/attribution";
 import { sourceLabel } from "@/lib/source-labels";
-import { formatDateTime, timeSince } from "@/lib/format";
+import { formatDateTime, formatWhen, formatMoney, timeSince } from "@/lib/format";
 import { adNames, COLORS, STATUSES, type Lead } from "@/lib/leads";
 import { answerValue, dataColumns, showsFixed, type SheetColumn } from "@/lib/sheet-columns";
 import { deleteLeads } from "../actions";
-import { ColorCell, EventChips, FieldCell, HistoryButton, moneyDisplay, NextContactCell, phoneDisplay, StageCell, STATUS_STYLE, StatusCell, TextCell, WhatsAppButton } from "./lead-fields";
+import { ColorCell, EventChips, FieldCell, HistoryButton, moneyDisplay, NextContactCell, NotesCell, phoneDisplay, StageCell, STATUS_STYLE, StatusCell, TextCell, WhatsAppButton } from "./lead-fields";
 import { usePanel } from "./panel-context";
 
 const path = (url: string | null) => {
@@ -119,6 +119,13 @@ export function LeadCard({
             <span className="truncate tabular-nums">{lead.phone ? phoneDisplay(lead.phone) : "Sem telefone"}</span>
             <span className="ml-auto shrink-0 text-xs text-zinc-400">{timeSince(lead.created_at)}</span>
           </span>
+          {(lead.next_contact_at || lead.sale_value != null || lead.stage) && (
+            <span className="flex w-full flex-wrap items-center gap-x-2 text-xs text-zinc-600">
+              {lead.stage && <span className="truncate">{lead.stage}</span>}
+              {lead.next_contact_at && <span>Retorno: {formatWhen(lead.next_contact_at)}</span>}
+              {lead.sale_value != null && <span className="font-medium tabular-nums">{formatMoney(lead.sale_value)}</span>}
+            </span>
+          )}
           <span className="flex w-full items-center gap-1.5 text-xs text-zinc-500">
             <span className="rounded-md bg-zinc-100 px-1.5 py-px font-mono text-[11px] text-zinc-700">{lead.code}</span>
             <span className="truncate">{channelLabel(lead.channel)} · {sourceLabel(lead.source)}</span>
@@ -144,6 +151,7 @@ export function LeadCard({
             <TextCell lead={lead} field="sale_value" placeholder="Valor R$" display={moneyDisplay} className="w-full" />
             <StatusCell lead={lead} />
           </div>
+          <NotesCell lead={lead} />
           {custom.map((c) => (
             <label key={c.key} className="flex items-center gap-2 text-xs text-zinc-500">
               <span className="w-28 shrink-0 truncate">{c.label}</span>

@@ -2,8 +2,9 @@ import Link from "next/link";
 import { call } from "@/lib/db";
 import type { Template } from "@/lib/leads";
 import { vapidPublicKey } from "@/lib/push";
+import { readSheetConfig } from "@/lib/panel-data";
 import { requireWorkspace } from "@/lib/session";
-import { resolveColumns, type SheetConfig } from "@/lib/sheet-columns";
+import { resolveColumns } from "@/lib/sheet-columns";
 import { logout, openIntegrations } from "../actions";
 import { AutoRefresh } from "./auto-refresh";
 import { NewLeadAlert } from "./new-lead-alert";
@@ -20,7 +21,7 @@ export default async function PanelLayout({ children, params }: LayoutProps<"/w/
   const [templates, counts, sheet] = await Promise.all([
     call<Template[]>("lh_list_templates", { p_token: token }),
     call<{ waiting: number; due: number; latest: string | null }>("lh_queue_count", { p_token: token }),
-    call<SheetConfig>("lh_sheet_config", { p_token: token }),
+    readSheetConfig(token),
   ]);
   const columns = resolveColumns(sheet.columns, sheet.answers);
 
