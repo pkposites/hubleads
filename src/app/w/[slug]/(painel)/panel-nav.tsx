@@ -11,7 +11,8 @@ export function PanelNav({ slug, queue, integrations }: { slug: string; queue: n
   const [tapped, setTapped] = useState<{ href: string; from: string } | null>(null);
   const current = tapped && tapped.from === pathname ? tapped.href : pathname;
   const tabs = [
-    { href: `/w/${slug}`, label: "Planilha" },
+    { href: `/w/${slug}`, label: "Leads" },
+    { href: `/w/${slug}/crm`, label: "CRM" },
     { href: `/w/${slug}/atender`, label: "Retornos", badge: queue },
     { href: `/w/${slug}/metricas`, label: "Métricas" },
     { href: `/w/${slug}/mensagens`, label: "Mensagens" },

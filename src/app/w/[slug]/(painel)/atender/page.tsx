@@ -11,12 +11,14 @@ function Section({
   leads,
   tone,
   lpEvents,
+  renderedAt,
 }: {
   title: string;
   hint: string;
   leads: Lead[];
   tone: string;
   lpEvents: Record<string, string[]>;
+  renderedAt: string;
 }) {
   if (leads.length === 0) return null;
   return (
@@ -28,7 +30,7 @@ function Section({
       </div>
       <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
         {leads.map((lead) => (
-          <LeadCard key={lead.id} lead={lead} lpEvents={lpEvents[lead.id]} />
+          <LeadCard key={lead.id} lead={lead} renderedAt={renderedAt} lpEvents={lpEvents[lead.id]} />
         ))}
       </ul>
     </section>
@@ -53,10 +55,11 @@ export default async function FollowUpsPage({ params }: PageProps<"/w/[slug]/ate
       </EmptyState>
     );
   }
+  const renderedAt = new Date().toISOString();
   return (
     <div className="flex flex-col gap-5">
-      <Section title="Retornos atrasados" hint="A data do retorno já passou." leads={queue.overdue} tone="bg-red-100 text-red-800" lpEvents={lpEvents} />
-      <Section title="Retornos de hoje" hint="Agendados para hoje." leads={queue.today} tone="bg-violet-100 text-violet-800" lpEvents={lpEvents} />
+      <Section title="Retornos atrasados" hint="A data do retorno já passou." leads={queue.overdue} tone="bg-red-100 text-red-800" lpEvents={lpEvents} renderedAt={renderedAt} />
+      <Section title="Retornos de hoje" hint="Agendados para hoje." leads={queue.today} tone="bg-violet-100 text-violet-800" lpEvents={lpEvents} renderedAt={renderedAt} />
     </div>
   );
 }

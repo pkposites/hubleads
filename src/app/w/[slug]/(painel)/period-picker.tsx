@@ -33,7 +33,7 @@ export function PeriodPicker({
 
   const go = (values: Record<string, string>) => {
     const next = new URLSearchParams(params.toString());
-    for (const key of ["periodo", "de", "ate"]) next.delete(key);
+    for (const key of ["periodo", "de", "ate", "pagina", "p_novo", "p_em_atendimento", "p_agendado", "p_venda", "p_perdido"]) next.delete(key);
     for (const [key, value] of Object.entries(values)) if (value) next.set(key, value);
     start(() => router.push(`${pathname}?${next.toString()}`));
   };

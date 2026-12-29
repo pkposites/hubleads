@@ -8,11 +8,14 @@ import { COLORS, formatRate, isColor, isStatus, rate, STATUSES, type Lead, type 
 import { countTrend, formatRange, periodArgs, rateTrend, resolvePeriod, type Trend } from "@/lib/period";
 import { TrendLine } from "@/components/trend";
 import { requireWorkspace } from "@/lib/session";
-import { LeadSheet } from "./lead-sheet";
+import { LeadSheet, LeadCard } from "./lead-sheet";
 import { NewLeadForm } from "./new-lead-form";
 import { FiltersToggle } from "./filters-toggle";
 import { PeriodPicker } from "./period-picker";
 import { SheetColumnsButton } from "./sheet-columns-button";
+import { readSheetConfig } from "@/lib/panel-data";
+import { pageNumber, pageBounds, LEADS_PAGE_SIZE } from "@/lib/panel-pagination";
+import { redirect } from "next/navigation";
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -32,16 +35,18 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
   const sp = await searchParams;
   const period = resolvePeriod({ periodo: first(sp.periodo), de: first(sp.de), ate: first(sp.ate) });
   const status = isStatus(first(sp.status)) ? first(sp.status) : "";
-  const channel = first(sp.origem) in CHANNELS ? first(sp.origem) : "";
-  const source = first(sp.fonte) in SOURCE_LABELS ? first(sp.fonte) : "";
+  const channel = Object.hasOwn(CHANNELS, first(sp.origem)) ? first(sp.origem) : "";
+  const source = Object.hasOwn(SOURCE_LABELS, first(sp.fonte)) ? first(sp.fonte) : "";
   const q = first(sp.q).trim().slice(0, 100);
   const stage = first(sp.etapa).slice(0, 60);
   const color = isColor(first(sp.cor)) || first(sp.cor) === "-" ? first(sp.cor) : "";
 
   const { token } = await requireWorkspace(slug);
+  const advanced = first(sp.visao) === "planilha";
+  const page = pageNumber(first(sp.pagina));
   const [stats, previous, list, sheet] = await Promise.all([
-    call<Stats>("lh_stats", { p_token: token, ...periodArgs(period) }),
-    period.previous ? call<Stats>("lh_stats", { p_token: token, ...periodArgs(period.previous) }) : null,
+    advanced ? call<Stats>("lh_stats", { p_token: token, ...periodArgs(period) }) : null,
+    advanced && period.previous ? call<Stats>("lh_stats", { p_token: token, ...periodArgs(period.previous) }) : null,
     call<{ total: number; rows: Lead[] }>("lh_list_leads", {
       p_token: token,
       ...periodArgs(period),
@@ -51,13 +56,13 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
       p_stage: stage || null,
       p_color: color || null,
       p_search: q || null,
-      p_limit: 500,
-      p_offset: 0,
+      p_limit: LEADS_PAGE_SIZE,
+      p_offset: (page - 1) * LEADS_PAGE_SIZE,
     }),
-    call<{ stages: string[]; hidden_metrics?: string[] }>("lh_sheet_config", { p_token: token }),
+    readSheetConfig(token),
   ]);
 
-  const lpEvents = list.rows.length
+  const lpEvents = advanced && !sheet.columns?.some((c) => c.key === "lp_events" && c.kind === "fixed" && c.hidden) && list.rows.length
     ? await call<Record<string, string[]>>("lh_lead_lp_events", { p_token: token, p_lead_ids: list.rows.map((l) => l.id) })
     : {};
 
@@ -70,22 +75,36 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
     ...(color && { cor: color }),
     ...(q && { q }),
   });
-  const bySource = (stats.by_source ?? []).filter((s) => s.leads > 0);
+  const bySource = (stats?.by_source ?? []).filter((s) => s.leads > 0);
   const compareText = period.previous ? formatRange(period.previous) : null;
-  const trend = (pick: (s: Stats) => number) => (previous ? countTrend(pick(stats), pick(previous)) : null);
+  const trend = (pick: (s: Stats) => number) => (previous && stats ? countTrend(pick(stats), pick(previous)) : null);
   // Tiles the client does not use are hidden in "Colunas e etapas".
   const hidden = new Set(sheet.hidden_metrics ?? []);
   const shown = 6 - [...hidden].length;
   const columns = ["", "lg:grid-cols-1", "lg:grid-cols-2", "lg:grid-cols-3", "lg:grid-cols-4", "lg:grid-cols-5", "lg:grid-cols-6"].at(shown) ?? "lg:grid-cols-6";
 
+  const renderedAt = new Date().toISOString();
+  const bounds = pageBounds(list.total, page, LEADS_PAGE_SIZE);
+  const base = new URLSearchParams(exportQuery);
+  if (advanced) base.set("visao", "planilha");
+  const pageHref = (n: number) => `/w/${slug}?${new URLSearchParams([...base.entries(), ["pagina", String(n)]])}`;
+  const crmQuery = new URLSearchParams({...period.query, ...(q && {q}), ...(channel && {origem: channel}), ...(source && {fonte: source})});
+  const alternate = new URLSearchParams(exportQuery);
+  if (!advanced) alternate.set("visao", "planilha");
+  if (bounds.page !== page) redirect(pageHref(bounds.page));
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
       <section aria-labelledby="sheet-heading" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-white p-3.5 sm:px-4">
         <div>
-          <h1 id="sheet-heading" className="text-lg font-semibold tracking-tight sm:text-xl">Planilha de leads</h1>
-          <p className="text-xs text-zinc-500">Consulte e atualize os contatos do período.</p>
+          <h1 id="sheet-heading" className="text-lg font-semibold tracking-tight sm:text-xl">{advanced ? "Planilha completa" : "Central de leads"}</h1>
+          <p className="text-xs text-zinc-500">{advanced ? "Todos os campos, métricas e dados de origem." : "Seus contatos em um só lugar. Abra um lead para atender e atualizar."}</p>
         </div>
-        <NewLeadForm slug={slug} />
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/w/${slug}?${alternate}`} className={buttonClass("secondary")}>{advanced ? "Central rápida" : "Planilha completa"}</Link>
+          <Link href={`/w/${slug}/crm?${crmQuery}`} className={buttonClass("secondary")}>Abrir CRM</Link>
+          <NewLeadForm slug={slug} />
+        </div>
       </section>
 
       <PeriodPicker
@@ -93,13 +112,19 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
         from={period.from}
         to={period.to}
         rangeText={period.key === "tudo" ? "Todo o histórico" : formatRange(period)}
-        compareText={compareText}
+        compareText={advanced ? compareText : null}
       />
 
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <FiltersToggle active={Boolean(q || status || channel || source || stage || color)}>
+        <form method="get" className="flex w-full items-center gap-2 rounded-xl border border-zinc-200/80 bg-white p-2">
+          {Array.from(base.entries()).filter(([k]) => k !== "q").map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+          <input name="q" aria-label="Busca rápida" defaultValue={q} placeholder="Buscar por nome, telefone, código ou campanha" className={`${controlClass} min-w-0 flex-1`} />
+          <button className={buttonClass("secondary")}>Buscar</button>
+          {(q || status || channel || source || stage || color) && <Link className="px-2 text-xs underline" href={`/w/${slug}?${new URLSearchParams({...period.query, ...(advanced && {visao: "planilha"})})}`}>Limpar</Link>}
+        </form>
+        <FiltersToggle active={Boolean(status || channel || source || stage || color)}>
           <form method="get" className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-            {Object.entries(period.query).map(([k, v]) => (
+            {Object.entries({...period.query, ...(advanced && {visao: "planilha"}), ...(q && {q})}).map(([k, v]) => (
               <input key={k} type="hidden" name={k} value={v} />
             ))}
             <select name="status" defaultValue={status} className={`${controlClass} sm:w-40`} aria-label="Status">
@@ -144,7 +169,6 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
               ))}
               <option value="-">Sem cor</option>
             </select>
-            <input name="q" aria-label="Buscar leads" defaultValue={q} placeholder="Código, nome, telefone, campanha" className={`${controlClass} col-span-2 sm:w-64`} />
             <button className={`${buttonClass("secondary")} col-span-2 sm:col-span-1`}>Filtrar</button>
           </form>
         </FiltersToggle>
@@ -164,7 +188,7 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
         </details>
       </div>
 
-      {shown > 0 && (
+      {advanced && stats && shown > 0 && (
         <details className="group rounded-2xl border border-zinc-200/80 bg-white px-3.5 sm:px-4">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg text-sm font-medium text-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 [&::-webkit-details-marker]:hidden">
             Métricas do período
@@ -210,12 +234,20 @@ export default async function SheetPage({ params, searchParams }: PageProps<"/w/
         </EmptyState>
       ) : (
         <>
-          <LeadSheet leads={list.rows} lpEvents={lpEvents} />
-          <p className="text-xs text-zinc-500">
-            {list.total} {list.total === 1 ? "linha" : "linhas"}
-            {list.total > list.rows.length && ` (mostrando as ${list.rows.length} mais recentes; exporte para ver todas)`}.
-            A planilha se atualiza sozinha a cada 15 segundos. Clique numa célula para editar.
-          </p>
+          {advanced ? <LeadSheet key={page} renderedAt={renderedAt} leads={list.rows} lpEvents={lpEvents} /> : (
+            <ul className="grid grid-cols-1 items-start gap-2 lg:grid-cols-2 xl:grid-cols-3">
+              {list.rows.map((lead) => <LeadCard key={lead.id} lead={lead} renderedAt={renderedAt} />)}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white p-3">
+            <span className="text-sm text-zinc-600">Mostrando {bounds.start}–{bounds.end} de {list.total} leads</span>
+            <nav aria-label="Paginação de leads" className="flex items-center gap-2">
+              {page > 1 && <Link href={pageHref(page - 1)} className={buttonClass("secondary")}>Anterior</Link>}
+              <span className="text-xs text-zinc-500">Página {page} de {bounds.pages}</span>
+              {page < bounds.pages && <Link href={pageHref(page + 1)} className={buttonClass("secondary")}>Próxima</Link>}
+            </nav>
+          </div>
+          <p className="text-xs text-zinc-500">Verificação automática de novos contatos a cada 15 segundos. {advanced ? "Clique numa célula para editar." : "Abra o cartão para editar; o histórico carrega sob demanda."}</p>
         </>
       )}
     </div>
